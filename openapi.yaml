@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: CareMe Solicitudes API
+  version: 0.2.0
+  description: |
+    API REST del módulo de solicitudes de mantenimiento.
+    Todas las rutas, excepto el login, exigen Authorization Bearer.
+    En modo demo el token lo firma el propio backend. Con Supabase el token es el JWT de Auth.
+servers:
+  - url: http://localhost:3000
+    description: PC local
+  - url: http://192.168.20.8:3000
+    description: Misma API vista desde el teléfono en la Wi-Fi actual
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Usuario:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        rol: { type: string, enum: [residente, administrador] }
+        nombre: { type: string }
+        apartamento: { type: string, nullable: true }
+    Solicitud:
+      type: object
+      properties:
+        id: { type: string }
+        residente_id: { type: string }
+        residente_nombre: { type: string }
+        apartamento: { type: string }
+        tipo_servicio:
+          type: string
+          enum: [plomeria, electricidad, cerrajeria, otro]
+        descripcion: { type: string }
+        estado:
+          type: string
+          enum: [pendiente, en_proceso, finalizada]
+        fecha_creacion: { type: string, format: date-time }
+        fecha_actualizacion: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        code: { type: string }
+paths:
+  /api/auth/login:
+    post:
+      summary: Iniciar sesión
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, example: admin@careme.local }
+                password: { type: string, example: Careme123! }
+            examples:
+              admin:
+                value: { email: admin@careme.local, password: Careme123! }
+              credencialesMalas:
+                value: { email: admin@careme.local, password: incorrecta }
+      responses:
+        "200":
+          description: Sesión creada
+          content:
+            application/json:
+              example:
+                token: demo-token
+                usuario:
+                  id: user-admin-1
+                  email: admin@careme.local
+                  rol: administrador
+                  nombre: Carlos Admin
+                  apartamento: null
+        "401":
+          description: Credenciales incorrectas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: Las credenciales ingresadas son incorrectas., code: CREDENCIALES_INVALIDAS }
+  /api/auth/me:
+    get:
+      summary: Usuario de la sesión actual
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Perfil de la sesión }
+        "401": { description: No autenticado }
+  /api/auth/perfil:
+    patch:
+      summary: Actualizar nombre y correo
+      description: No acepta apartamento ni rol. Esos campos se ignoran porque no forman parte del cuerpo.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, email]
+              properties:
+                nombre: { type: string, minLength: 2 }
+                email: { type: string, format: email }
+            example: { nombre: Carlos Méndez, email: carlos.admin@careme.local }
+      responses:
+        "200": { description: Perfil actualizado }
+        "400": { description: Nombre o correo inválido }
+        "401": { description: No autenticado }
+        "409": { description: El correo ya está en uso }
+  /api/auth/password:
+    patch:
+      summary: Cambiar contraseña
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password_actual, password_nueva]
+              properties:
+                password_actual: { type: string }
+                password_nueva: { type: string, minLength: 8 }
+            example: { password_actual: Careme123!, password_nueva: NuevaClave123 }
+      responses:
+        "200":
+          description: Contraseña actualizada
+          content:
+            application/json:
+              example: { ok: true }
+        "401": { description: La contraseña actual no coincide }
+        "400": { description: La nueva contraseña no cumple la regla }
+  /api/solicitudes:
+    get:
+      summary: Listar solicitudes según el rol
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: estado
+          schema:
+            type: string
+            enum: [pendiente, en_proceso, finalizada]
+      responses:
+        "200": { description: Listado visible para el rol }
+        "401": { description: No autenticado }
+    post:
+      summary: Registrar una solicitud
+      description: Solo residentes. El estado inicial siempre es pendiente. Nombre y apartamento salen del perfil.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tipo_servicio, descripcion]
+              properties:
+                tipo_servicio:
+                  type: string
+                  enum: [plomeria, electricidad, cerrajeria, otro]
+                descripcion: { type: string, minLength: 8 }
+            example:
+              tipo_servicio: plomeria
+              descripcion: Fuga constante en el lavaplatos de la cocina.
+      responses:
+        "201": { description: Solicitud creada en estado pendiente }
+        "400": { description: Tipo o descripción inválidos }
+        "401": { description: No autenticado }
+        "403": { description: Solo residentes pueden registrar }
+  /api/solicitudes/{id}:
+    get:
+      summary: Consultar una solicitud
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Solicitud }
+        "403": { description: El residente no es el dueño }
+        "404": { description: No existe }
+  /api/solicitudes/{id}/estado:
+    patch:
+      summary: Actualizar estado
+      description: Solo administradores. Pendiente solo pasa a en_proceso. En proceso solo pasa a finalizada.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado:
+                  type: string
+                  enum: [pendiente, en_proceso, finalizada]
+            examples:
+              iniciar:
+                value: { estado: en_proceso }
+              saltoInvalido:
+                value: { estado: finalizada }
+      responses:
+        "200": { description: Estado actualizado }
+        "400": { description: Estado inválido o transición no permitida }
+        "403": { description: Solo administradores }
+        "404": { description: No existe }

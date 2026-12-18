@@ -1,0 +1,11 @@
+{
+  "name": "test-pr1",
+  "private": true,
+  "scripts": {
+    "dev:admin": "npm --prefix admin run dev",
+    "dev:mobile": "npm --prefix mobile run web",
+    "build": "npm --prefix admin run build",
+    "test": "npm --prefix admin test",
+    "start": "npm --prefix admin run start"
+  }
+}
